@@ -13,6 +13,8 @@
   <img src="docs/media/demo.gif" width="820" alt="DiscTuner ready to calibrate a blank DVD+R, then measuring its track pitch: the amber track is the burned part of the disc and the dots along one radius are the measurement points">
 </p>
 
+<p align="center"><sub>Ready to calibrate, then measuring the track pitch: the amber track is the burned part of the disc.</sub></p>
+
 DiscTuner drives [disc-probe](https://github.com/Ashley-QwQ/disc-probe) to calibrate a blank disc for [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio). It burns disc-probe's random-data test pattern, reloads the disc, measures the spiral through the drive's read timing, fits the geometry, and leaves you a ready-to-open DiscImageStudio project (plus a preset in DiscImageStudio's preset file). The test disc is used up; burn your pictures on the next discs from the same batch.
 
 DiscTuner is not affiliated with disc-probe or DiscImageStudio. It only automates their documented workflow.
