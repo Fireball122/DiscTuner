@@ -1,23 +1,75 @@
-# DiscTuner
+<div align="center">
+  <h1>DiscTuner</h1>
+  <p>One-disc calibration of blank CD, DVD and Blu-ray discs for DiscImageStudio.</p>
+  <p>
+    <a href="https://github.com/Fireball122/DiscTuner/releases/latest"><img src="https://img.shields.io/github/v/release/Fireball122/DiscTuner?style=flat-square&color=E0A23C&label=release" alt="Latest release"></a>
+    <a href="https://github.com/Fireball122/DiscTuner/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Fireball122/DiscTuner/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
+    <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-6B7280?style=flat-square&logo=windows11&logoColor=white" alt="Platform: Windows 10 and 11">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6B7280?style=flat-square" alt="License: MIT"></a>
+  </p>
+</div>
 
-Calibrate a blank disc for [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio) with one click and one disc.
+<p align="center">
+  <img src="docs/media/demo.gif" width="820" alt="DiscTuner ready to calibrate a blank DVD+R, then measuring its track pitch: the amber track is the burned part of the disc and the dots along one radius are the measurement points">
+</p>
 
-DiscTuner drives [disc-probe](https://github.com/Ashley-QwQ/disc-probe). It burns disc-probe's random-data test pattern, reloads the disc, measures the spiral through the drive's read timing, fits the geometry, and gives you the result as a ready-to-open DiscImageStudio project (and as a preset in DiscImageStudio's preset file). The test disc is used up; burn your pictures on the next discs from the same batch.
-
-<img src="docs/screenshot-measuring.png" width="720" alt="DiscTuner measuring a DVD+R: the disc drawing with the burned track in amber, five steps, and the Cancel button">
-
-*The window while measuring. The amber track is the burned part of the disc; the dots along one radius are the measurement points.*
+DiscTuner drives [disc-probe](https://github.com/Ashley-QwQ/disc-probe) to calibrate a blank disc for [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio). It burns disc-probe's random-data test pattern, reloads the disc, measures the spiral through the drive's read timing, fits the geometry, and leaves you a ready-to-open DiscImageStudio project (plus a preset in DiscImageStudio's preset file). The test disc is used up; burn your pictures on the next discs from the same batch.
 
 DiscTuner is not affiliated with disc-probe or DiscImageStudio. It only automates their documented workflow.
 
+[Quick start](#quick-start) · [Install](#install) · [Use](#use) · [Supported discs](#supported-discs) · [Drive compatibility](#drive-compatibility) · [What is not guaranteed](#what-is-not-guaranteed) · [Troubleshooting](#troubleshooting) · [Development](#development) · [License](#license)
+
 ## Quick start
 
-1. Install Python, Git and DiscImageStudio (links in [Install](#install)). Download DiscTuner and double-click `setup.bat`.
+1. Install Python, Git and DiscImageStudio (see [Install](#install)), download DiscTuner and double-click `setup.bat`.
 2. Double-click `run_disctuner.bat`, put one blank disc from your spindle in the drive, and press **Calibrate**.
-3. When it finishes, the window shows `Project saved: <path>`. In DiscImageStudio choose **File > Open** (or **Open project** on the home screen), pick that file, and import your picture.
+3. When it finishes the window shows `Project saved: <path>`. In DiscImageStudio choose **File > Open** (or **Open project** on the home screen), pick that file and import your picture.
 4. Burn your pictures on the other discs from the same spindle.
 
-This works the same for CD, DVD and Blu-ray. The details are under [Use](#use). Read [What is not guaranteed](#what-is-not-guaranteed) before you spend a disc.
+The same steps work for CD, DVD and Blu-ray. Read [What is not guaranteed](#what-is-not-guaranteed) before you spend a disc.
+
+## Install
+
+You need Windows 10 or 11 and these:
+
+| What | Where | Notes |
+| --- | --- | --- |
+| Python 3.11 or newer | [python.org](https://www.python.org/downloads/) | Tick "Add python.exe to PATH" when installing. |
+| Git | [git-scm.com](https://git-scm.com/download/win) | `setup.bat` uses it to fetch disc-probe. Optional if you extract disc-probe's ZIP yourself. |
+| DiscImageStudio | [releases](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio/releases/latest) | The program DiscTuner installs its presets into. |
+| A burner | [Drive compatibility](#drive-compatibility) | |
+
+Get DiscTuner in either of two ways:
+
+1. Download `DiscTuner-v2.2.2.zip` from [Releases](https://github.com/Fireball122/DiscTuner/releases/latest) and unzip it.
+2. Or clone it: `git clone https://github.com/Fireball122/DiscTuner`
+
+Then, in the DiscTuner folder, double-click `setup.bat`, and when it finishes double-click `run_disctuner.bat`.
+
+`setup.bat` checks the Python version, installs the packages DiscTuner needs (disc-probe uses the same ones), clones disc-probe into the folder next to DiscTuner, runs disc-probe's self-test, and says whether DiscImageStudio is installed. It is safe to run again. `run_disctuner.bat` starts DiscTuner without a console window.
+
+To do it by hand instead:
+
+```bash
+python -m pip install -r requirements.txt
+git clone https://github.com/Ashley-QwQ/disc-probe ../disc-probe
+python -m disctuner
+```
+
+DiscTuner looks for disc-probe next to its own folder, in `Downloads`, `Documents` and your home folder, and in `DISCTUNER_DISCPROBE`. If it finds nothing, the app offers a **Locate disc-probe** button and remembers your choice. DiscImageStudio is found the same way (`DISCTUNER_DIS_EXE`, `Downloads`, `%LOCALAPPDATA%\Programs\DiscImageStudio`) and asked for once if missing.
+
+## Use
+
+1. Put one blank disc from the batch you will burn your pictures on in the drive. The result describes that batch.
+2. Press **Calibrate** and don't touch the tray until it finishes. DiscTuner burns the test pattern, reloads the disc and measures it. A rewritable disc is erased first, after you confirm.
+3. The window ends with `Project saved: <path>`. The file is `<disc> (<manufacturer code>, Calibrated).discproj` in your DiscImageStudio projects folder, normally `Documents\DiscImageStudio Projects`. Colons in the name become underscores in the file name.
+4. In DiscImageStudio choose **File > Open** (or **Open project** on the home screen) and pick that file. Its disc geometry is already filled in. Import your picture, then export and burn as usual on the other discs from the batch.
+
+DiscTuner also installs the calibrated preset into DiscImageStudio's preset file. In DiscImageStudio 1.5.0 it did not show up in the home screen's template list in testing, so use the project file rather than looking for the preset.
+
+Calibrate once per spindle or batch. Running it again for the same disc type replaces that preset and project file. disc-probe backs up DiscImageStudio's previous preset file first.
+
+Burning writes a disc that can't be rewritten, and erasing wipes a rewritable one. DiscTuner asks before erasing and warns before you cancel mid-burn. You use it at your own risk.
 
 ## Supported discs
 
@@ -33,7 +85,7 @@ Caveats, also shown in the app:
 - **Blu-ray:** experimental. The inner radius is measured; the pitch is nominal. The 25 GB test pattern is deleted after the burn.
 - **BD-RE** can't be erased through Windows. Use a blank BD-R, or erase it elsewhere first.
 
-## Will it work with my drive?
+## Drive compatibility
 
 Not guaranteed. The measurement reads sector timing, so the drive has to cooperate:
 
@@ -50,7 +102,7 @@ Reports from other drives and discs are welcome, especially Blu-ray.
 
 ## What is not guaranteed
 
-DiscTuner is a hobby tool, provided as is, without warranty (see [LICENSE](LICENSE)). It automates other people's software and talks to your drive's firmware, so some things are outside its control:
+DiscTuner is a hobby tool, provided as is, without warranty (see [`LICENSE`](LICENSE)). It automates other people's software and talks to your drive's firmware, so some things are outside its control:
 
 - **A calibration can fail, and the test disc is then lost.** Failures such as an unsupported drive, or a drive that never holds constant rotation, are only found after the burn. Burned discs can't be rewritten.
 - **The result is a measurement, not a promise.** It describes the disc you calibrated. A different batch, brand or burn speed can behave differently, and the image you burn afterwards can still come out imperfect. Calibrate once per batch and check your first burn.
@@ -61,49 +113,6 @@ DiscTuner is a hobby tool, provided as is, without warranty (see [LICENSE](LICEN
 - **The disc you put in is your responsibility.** DiscTuner erases rewritable discs only after asking, but check the disc first. The author is not liable for lost discs, lost data or damaged hardware.
 
 If something here fails for you, please [open an issue](https://github.com/Fireball122/DiscTuner/issues) with the Log tab text and your drive model. Real-disc reports are how the untested parts get tested.
-
-## Install
-
-You need Windows 10 or 11 and these:
-
-| What | Where | Notes |
-| --- | --- | --- |
-| Python 3.11 or newer | https://www.python.org/downloads/ | Tick "Add python.exe to PATH" when installing. |
-| Git | https://git-scm.com/download/win | `setup.bat` uses it to fetch disc-probe. Optional if you extract disc-probe's ZIP yourself. |
-| DiscImageStudio | https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio/releases/latest | The program DiscTuner installs its presets into. |
-| A burner | see [Will it work with my drive?](#will-it-work-with-my-drive) | |
-
-Get DiscTuner in either of two ways:
-
-1. Download `DiscTuner-v2.2.2.zip` from the [latest release](https://github.com/Fireball122/DiscTuner/releases/latest) and unzip it.
-2. Or clone it: `git clone https://github.com/Fireball122/DiscTuner`
-
-Then, in the DiscTuner folder, double-click `setup.bat`. When it finishes, double-click `run_disctuner.bat`.
-
-`setup.bat` checks the Python version, installs the packages DiscTuner needs (disc-probe uses the same ones), clones disc-probe into the folder next to DiscTuner, runs disc-probe's self-test, and says whether DiscImageStudio is installed. It is safe to run again. `run_disctuner.bat` starts DiscTuner without a console window.
-
-To do it by hand instead:
-
-```
-python -m pip install -r requirements.txt
-git clone https://github.com/Ashley-QwQ/disc-probe ../disc-probe
-python -m disctuner
-```
-
-DiscTuner looks for disc-probe next to its own folder, in `Downloads`, `Documents` and your home folder, and in `DISCTUNER_DISCPROBE`. If it finds nothing, the app offers a **Locate disc-probe** button and remembers your choice. DiscImageStudio is found the same way (`DISCTUNER_DIS_EXE`, `Downloads`, `%LOCALAPPDATA%\Programs\DiscImageStudio`) and asked for once if missing.
-
-## Use
-
-1. Put one blank disc from the spindle in the drive. Use a disc from the batch you will burn your pictures on; the result describes that batch.
-2. Press **Calibrate** and don't touch the tray until it finishes. DiscTuner burns the test pattern, reloads the disc and measures it. A rewritable disc is erased first, after you confirm.
-3. The window ends with a line `Project saved: <path>`. The file is `<disc> (<manufacturer code>, Calibrated).discproj` in your DiscImageStudio projects folder, normally `Documents\DiscImageStudio Projects`. Colons in the name become underscores in the file name.
-4. In DiscImageStudio choose **File > Open** (or **Open project** on the home screen) and pick that file. Its disc geometry is already filled in. Import your picture, then export and burn as usual on the other discs from the batch.
-
-DiscTuner also installs the calibrated preset into DiscImageStudio's preset file. In DiscImageStudio 1.5.0 it did not show up in the home screen's template list in testing, so use the project file rather than looking for the preset.
-
-Calibrate once per spindle or batch. Running it again for the same disc type replaces that preset and project file. disc-probe backs up DiscImageStudio's previous preset file first.
-
-Burning writes a disc that can't be rewritten, and erasing wipes a rewritable one. DiscTuner asks before erasing and warns before you cancel mid-burn. You use it at your own risk.
 
 ## Troubleshooting
 
@@ -116,7 +125,7 @@ Burning writes a disc that can't be rewritten, and erasing wipes a rewritable on
 
 ## Development
 
-```
+```bash
 python -m pip install -r requirements.txt ruff
 python -m ruff check .
 python -m unittest discover -s tests
@@ -138,4 +147,4 @@ The pipeline tests run against a fake disc-probe, so they need no drive.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). disc-probe is GPL-3.0-or-later and is run as a separate program; it is not bundled here.
+MIT, see [`LICENSE`](LICENSE). disc-probe is GPL-3.0-or-later and is run as a separate program; it is not bundled here.
