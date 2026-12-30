@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Problems inside DiscImageStudio
+    url: https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio/issues
+    about: Burning the picture itself is DiscImageStudio's job, so its author can help you better.

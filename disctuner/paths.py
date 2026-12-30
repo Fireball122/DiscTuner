@@ -1,8 +1,4 @@
-"""Where the tools DiscTuner drives live, and the few settings it remembers.
-
-Lookup order for each tool: environment variable, saved setting, then the usual places.
-Nothing is hardcoded to one machine.
-"""
+"""Where DiscTuner's parts and DiscImageStudio live, and the few settings it remembers."""
 
 from __future__ import annotations
 
@@ -11,22 +7,35 @@ import os
 from pathlib import Path
 
 APP_NAME = "DiscTuner"
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = Path(__file__).resolve().parent.parent
+RUNTIME_DIR = APP_DIR / "runtime"  # disc-probe's Windows package: its code plus the Python that runs both programs
 
 ENV_DISCPROBE = "DISCTUNER_DISCPROBE"
 ENV_DIS_EXE = "DISCTUNER_DIS_EXE"
 
-DISCPROBE_URL = "https://github.com/Ashley-QwQ/disc-probe"
-
 
 class ToolNotFound(RuntimeError):
-    """A required external tool is missing; the message says how to point DiscTuner at it."""
+    """A required part is missing; the message says what to do about it."""
+
+
+def local_app_data() -> Path:
+    base = os.environ.get("LOCALAPPDATA")
+    return Path(base) if base else Path.home() / "AppData" / "Local"
 
 
 def data_dir() -> Path:
-    base = os.environ.get("LOCALAPPDATA")
-    root = Path(base) if base else Path.home() / "AppData" / "Local"
-    return root / APP_NAME
+    return local_app_data() / APP_NAME
+
+
+def write_json(path: Path, document) -> None:
+    """Replace the file in one step, so a crash never leaves half a file for another program to read."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".disctuner-tmp")
+    try:
+        partial.write_text(json.dumps(document, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _settings_file() -> Path:
@@ -35,67 +44,51 @@ def _settings_file() -> Path:
 
 def load_settings() -> dict:
     try:
-        with open(_settings_file(), encoding="utf-8") as f:
-            data = json.load(f)
+        data = json.loads(_settings_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
 
-def save_setting(key: str, value: str) -> None:
-    settings = load_settings()
-    settings[key] = value
-    _settings_file().parent.mkdir(parents=True, exist_ok=True)
-    with open(_settings_file(), "w", encoding="utf-8") as f:
-        json.dump(settings, f, indent=2)
-
-
-def is_discprobe(path: str | Path) -> bool:
-    """True for a disc-probe checkout: the folder that holds the `discprobe` package."""
-    return (Path(path) / "discprobe" / "__main__.py").is_file()
+def save_setting(key: str, value) -> None:
+    write_json(_settings_file(), {**load_settings(), key: value})
 
 
 def find_discprobe() -> Path:
-    """The disc-probe folder: the measurement and burn tooling DiscTuner wraps."""
-    home = Path.home()
-    candidates = [
-        os.environ.get(ENV_DISCPROBE),
-        load_settings().get("discprobe_dir"),
-        Path.cwd() / "disc-probe",
-        PROJECT_DIR.parent / "disc-probe",
-        home / "disc-probe",
-        home / "Downloads" / "disc-probe",
-        home / "Documents" / "disc-probe",
-    ]
-    for candidate in candidates:
-        if candidate and is_discprobe(candidate):
+    """The disc-probe folder: the measurement and burn tooling DiscTuner drives."""
+    for candidate in (os.environ.get(ENV_DISCPROBE), RUNTIME_DIR):
+        if candidate and (Path(candidate) / "discprobe" / "__main__.py").is_file():
             return Path(candidate)
-    raise ToolNotFound(f"disc-probe was not found. Download it from {DISCPROBE_URL} and point DiscTuner at its folder.")
+    raise ToolNotFound("DiscTuner's measuring engine is missing from its folder. Install DiscTuner again.")
+
+
+def studio_install_dir() -> Path:
+    """Where DiscTuner puts DiscImageStudio when it downloads it."""
+    return local_app_data() / "Programs" / "DiscImageStudio"
 
 
 def find_dis_exe() -> Path | None:
-    """DiscImageStudio's executable, or None when it has to be chosen by hand."""
+    """DiscImageStudio's executable, or None when it is not on this PC (or somewhere unusual)."""
     for candidate in (os.environ.get(ENV_DIS_EXE), load_settings().get("dis_exe")):
         if candidate and Path(candidate).is_file():
             return Path(candidate)
-    local = Path(os.environ.get("LOCALAPPDATA", ""))
-    searches = [
-        (Path.home() / "Downloads", "DiscImageStudio*.exe"),
-        (local / "Programs" / "DiscImageStudio", "*.exe"),
-    ]
-    for folder, pattern in searches:
-        if folder.is_dir():
-            matches = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
-            if matches:
-                return matches[0]
+    for folder in (studio_install_dir(), Path.home() / "Downloads", Path.home() / "Desktop"):
+        try:
+            matches = sorted(folder.glob("DiscImageStudio*.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        if matches:
+            return matches[0]
     return None
 
 
+def dis_data_dir() -> Path:
+    """DiscImageStudio's own data folder: user presets and the Recent list."""
+    return local_app_data() / "DiscImageStudio"
+
+
 def dis_presets_file() -> Path:
-    """DiscImageStudio's user preset file, which the preset install writes to."""
-    local = os.environ.get("LOCALAPPDATA")
-    root = Path(local) if local else Path.home() / "AppData" / "Local"
-    return root / "DiscImageStudio" / "disc-presets.json"
+    return dis_data_dir() / "disc-presets.json"
 
 
 def documents_dir() -> Path:

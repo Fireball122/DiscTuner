@@ -7,8 +7,7 @@ was just installed, so the project and the preset always agree.
 The shape follows DiscImageStudio 1.5.0's own project loader (ProjectJsonStore.Validate) and what
 its "new project" dialog writes for each disc family:
 
-* CD and DVD presets carry pitch coefficients; a Blu-ray preset does not (its pitch is nominal),
-  so a Blu-ray project writes zeros, as the app does.
+* CD and DVD presets carry pitch coefficients. A Blu-ray preset may leave them out; that means zero.
 * `usableSectors` is the preset's value if it is valid, else the app's own default: total - 2 on a
   CD, (total - 608) rounded down to 16 on a DVD, total rounded down to 32 on a Blu-ray.
 * A Blu-ray project also has a `bluRay` block holding the polarity of the luminance mapping.
@@ -80,7 +79,7 @@ def preset_geometry(family: str, preset_id: str, presets_file: Path | None = Non
         total = int(entry[spec["sectors"]])
         geometry = {"innerRadiusMm": entry["innerRadiusMm"], "outerRadiusMm": entry["outerRadiusMm"], "sectors": total}
         for key in ("pitchLinear", "pitchQuadratic", "pitchCubic"):
-            geometry[key] = entry[key] if spec["pitch"] else 0.0
+            geometry[key] = entry.get(key, 0.0)
         geometry["usableSectors"] = usable_sectors(spec, total, entry.get("usableSectors"))
         if family == "bd":
             _check_blu_ray(preset_id, geometry)
@@ -127,16 +126,37 @@ def project_document(name: str, family: str, geometry: dict, output_iso: Path, b
     }
 
 
+def _set_aside(path: Path) -> None:
+    """Rename a project that has been worked on. An untouched one, with no layers, can simply be replaced."""
+    try:
+        if json.loads(path.read_text(encoding="utf-8-sig")).get("layers") == []:
+            return
+    except (OSError, ValueError, AttributeError):
+        pass  # not readable as an empty project, so treat it as someone's work
+    number = 1
+    while (kept := path.with_name(f"{path.stem} (old {number}){path.suffix}")).exists():
+        number += 1
+    try:
+        path.rename(kept)
+    except OSError as exc:
+        raise ProjectError(f"your existing project {path.name} is in use ({exc}).") from exc
+
+
 def write_project(family: str, preset_id: str, name: str, folder: Path | None = None,
-                  presets_file: Path | None = None) -> Path:
+                  presets_file: Path | None = None, replace: bool = True) -> Path:
     """Write <folder>/<name>.discproj for the preset and return its path.
 
-    An existing project with the same name is replaced, like the preset it matches.
+    With `replace` False an existing project is returned as it is: it may hold someone's picture by now.
+    With `replace` True, one that holds a picture is kept under a numbered name.
     """
     folder = folder or dis_projects_dir()
     geometry, blu_ray = preset_geometry(family, preset_id, presets_file)
     stem = re.sub(r"[^A-Za-z0-9 ._(),-]+", "_", name).strip() or preset_id
     path = folder / f"{stem}.discproj"
+    if path.exists():
+        if not replace:
+            return path
+        _set_aside(path)
     doc = project_document(name, family, geometry, folder / f"{stem}.iso", blu_ray)
     try:
         folder.mkdir(parents=True, exist_ok=True)

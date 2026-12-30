@@ -1,0 +1,23 @@
+name: Something is broken
+description: The app itself misbehaves.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DiscTuner version
+      description: Under Setup, About.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Setup, then Copy log, then paste it here."
+      render: text

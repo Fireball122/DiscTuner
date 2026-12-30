@@ -9,14 +9,17 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from disctuner import calibration
+from disctuner import calibration, project
 from disctuner.calibration import (
     CalibrationError,
     Calibrator,
     LogLine,
+    NewPass,
+    Point,
     Progress,
     Stage,
     StageDone,
@@ -78,6 +81,14 @@ class ParseInfo(unittest.TestCase):
         self.assertIn("Dual-layer", dual.reason)
         self.assertEqual(parse_info("E:", report(code=0x10)).state, DiscState.UNSUPPORTED)
 
+    def test_blu_rays_that_would_fail_later_are_refused_first(self):
+        self.assertEqual(parse_info("E:", report(code=0x41, free=12_219_392)).state, DiscState.BLANK)
+        dual = parse_info("E:", report(code=0x41, free=24_438_784))
+        self.assertEqual((dual.state, dual.media), (DiscState.UNSUPPORTED, "BD-R DL"))
+        used = parse_info("E:", report(code=0x43, status="complete", blank=False, free=0, cap_last=12_219_391))
+        self.assertEqual(used.state, DiscState.UNSUPPORTED)
+        self.assertIn("BD-RE", used.reason)
+
     def test_tray_and_missing_disc_come_from_sense(self):
         self.assertEqual(parse_info("E:", report(code=0, sense="2/3A/02")).state, DiscState.TRAY_OPEN)
         self.assertEqual(parse_info("E:", report(code=0, sense="2/3A/00")).state, DiscState.NO_DISC)
@@ -86,24 +97,20 @@ class ParseInfo(unittest.TestCase):
 
 
 class Parsers(unittest.TestCase):
-    def test_progress_lines(self):
-        self.assertEqual(calibration.parse_rung("  rung  9: LBA   123456 (+1.0 turns) phase 1.0"), 9)
-        self.assertIsNone(calibration.parse_rung("Reference LBA 5; readable ranges [(1, 2)]"))
-        self.assertTrue(calibration.is_zone("Zone 0.35 (LBA 4230880): T = 6.26 ms (9578.9 rpm)"))
+    def test_percent_lines(self):
         self.assertAlmostEqual(calibration.parse_percent("   37.5 %"), 0.375)
+        self.assertIsNone(calibration.parse_percent("37 sectors"))
 
-    def test_both_geo_result_lines_name_their_folder(self):
-        for line, folder in (
-            ("targets.csv, summary.json, events.csv: C:\\r\\geo-E-1", "C:\\r\\geo-E-1"),
-            ("zones.csv, summary.json: C:\\r\\geo-E-2", "C:\\r\\geo-E-2"),
-        ):
-            self.assertEqual(calibration._RESULT_DIR.search(line).group(1), folder)
+    def test_radius_grows_with_the_area_written(self):
+        self.assertAlmostEqual(calibration.radius_at(0), 24)
+        self.assertAlmostEqual(calibration.radius_at(1), 58)
+        self.assertGreater(calibration.radius_at(0.5), 41)  # half the data is well past half the radius
 
     def test_fits_from_angle_ladders_and_period_fits(self):
         angular = read_fit({"fit": {"pitch_um_at_bit": 0.7395, "residual_rms_deg": 0.31}})
-        self.assertEqual((angular.pitch_um, angular.residual_deg, angular.clv), (0.7395, 0.31, False))
+        self.assertEqual((angular.pitch_um, angular.residual_deg, angular.radii_only), (0.7395, 0.31, False))
         period = read_fit({"fit": {"model": "clv", "pitch_um": 0.32, "zones_used": 9}})
-        self.assertEqual((period.pitch_um, period.residual_deg, period.points, period.clv), (0.32, None, 9, True))
+        self.assertEqual((period.pitch_um, period.residual_deg, period.radii_only), (0.32, None, True))
         with self.assertRaises(KeyError):
             read_fit({"fit": {}})
 
@@ -156,123 +163,185 @@ class Streaming(unittest.TestCase):
 
 FAKE_DISCPROBE = {
     "discprobe/__init__.py": "",
-    "discprobe/__main__.py": textwrap.dedent('''
+    "discprobe/__main__.py": textwrap.dedent("""
         import json, os, sys
         args = sys.argv
         cmd = args[1]
-        media = args[args.index("--media") + 1] if "--media" in args else "dvd"
+        value = lambda flag, default="": args[args.index(flag) + 1] if flag in args else default
+        media, speed = value("--media", "dvd"), value("--speed")
+        with open("calls.txt", "a") as f:
+            f.write(" ".join(args[1:]) + "\\n")
+        plan = json.load(open("plan.json")).get(speed, "good")
+
+        def event(**fields):
+            print(json.dumps(fields), flush=True)
+
         if cmd == "random":
-            out = args[args.index("--output") + 1]
-            sectors = int(args[args.index("--sectors") + 1])
-            print("   50.0 %"); open(out, "wb").write(b"\\0" * 2048 * sectors)
+            print("   50.0 %"); open(value("--output"), "wb").write(b"\\0" * 2048 * int(value("--sectors")))
         elif cmd == "geo":
-            out = os.path.join(os.getcwd(), "results", "geo-test"); os.makedirs(out, exist_ok=True)
-            if media == "bd":
-                for i in range(3):
-                    print(f"Zone 0.{i + 1}5 (LBA {i * 1000}): T = 6.2 ms (9578.9 rpm)", flush=True)
-                fit = {"model": "clv", "pitch_um": 0.32, "r0_mm": 24.07, "zones_used": 3}
-                print(f"zones.csv, summary.json: {out}")
-            else:
-                for i in range(1, 4):
-                    print(f"  rung {i:2d}: LBA {i * 1000:>8} phase 1.0 +/- 0.1 deg", flush=True)
-                fit = {"pitch_um_at_bit": 0.7395, "residual_rms_deg": 0.31}
-                print(f"targets.csv, summary.json, events.csv: {out}")
+            print("plain text", file=sys.stderr)
+            if plan == "unsteady":
+                event(type="log", text="stopped: the drive did not hold a constant speed")
+                sys.exit(1)
+            if plan == "broken":
+                sys.exit("the drive went away")
+            out = os.path.join(value("--out"), "geo-" + (speed or "default")); os.makedirs(out, exist_ok=True)
+            for i in range(1, 4):
+                event(type="progress", stage=f"{'zone' if plan == 'clv' else 'rung'} {i}/3", lba=i * 30, fraction=0.5)
+                if plan != "clv":
+                    event(type="geo_point", rung=i, lba=i * 30, radius_mm=20 + i * 9, residual_deg=0.1 * i, sigma_deg=0.1)
+            fit = {"model": "clv", "pitch_um": 0.32} if plan == "clv" else {
+                "pitch_um_at_bit": 0.7395, "residual_rms_deg": 0.31, "angle_sigma_deg": 0.67 if plan == "vague" else 0.12}
             json.dump({"fit": fit}, open(os.path.join(out, "summary.json"), "w"))
+            event(type="result", path=out)
         elif cmd == "disexport":
-            assert args[args.index("--media") + 1] == media
             assert "--install" in args and "--replace" in args
-            open(os.path.join(os.getcwd(), "exported.txt"), "w").write(args[args.index("--sectors") + 1])
+            if json.load(open(value("--geo")))["fit"].get("angle_sigma_deg", 0) > 0.6:
+                sys.exit("Not installing this geo result: angle sigma is 0.67 deg; measure this range again.")
+            path = value("--dis-presets")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            preset = {"id": value("--id"), "displayName": value("--name"), "innerRadiusMm": 24.0, "outerRadiusMm": 58.0}
+            preset["sectors" if media == "cd" else "totalSectors"] = int(value("--sectors"))
+            if media != "bd":
+                preset.update(pitchLinear=1e-8, pitchQuadratic=0.0, pitchCubic=0.0)
+            key = {"cd": "cdPresets", "dvd": "dvdPresets", "bd": "bluRayPresets"}[media]
+            json.dump({"schemaVersion": 4, key: [preset]}, open(path, "w"))
         else:
             sys.exit("unexpected " + cmd)
-    '''),
-    "tools/burn_imapi.ps1": textwrap.dedent('''
+    """),
+    "tools/burn_imapi.ps1": textwrap.dedent("""
         param([string]$Drive, [string]$Iso, [double]$Speed, [switch]$Burn, [switch]$Reload)
-        if (-not $Iso) { "Media type 18 (DVD), blank: True, free sectors: 300, total: 300, next writable LBA: 0"; return }
+        if (-not $Iso) { "Media type 18 (DVD), blank: True, free sectors: 320, total: 320, next writable LBA: 0"; return }
         "Image: $Iso, speed $Speed"
         "The drive does not report progress here. Estimate from the write speed: about 1 min."
         "Writing ... (started 00:00:00)"
         "Done in 0.0 min"
-    '''),
+    """),
 }
 FAKE_ERASE = '"Erasing ..."\n"Erased"\n'
 
 
-@unittest.skipUnless(os.name == "nt", "the burn step runs a PowerShell script")
-class Pipeline(unittest.TestCase):
-    def _run(self, disc, drive_after=None):
-        """Run the whole pipeline against a fake disc-probe; return (result, events, folder contents)."""
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, body in FAKE_DISCPROBE.items():
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                (root / name).write_text(body, encoding="utf-8")
-            erase = root / "erase.ps1"
-            erase.write_text(FAKE_ERASE, encoding="utf-8")
+class Sandbox(unittest.TestCase):
+    """Runs against a fake disc-probe, with every user folder redirected to a temporary one."""
 
-            events = []
-            patched = {
-                "read_disc_info": lambda *_: drive_after or DiscInfo("E:", DiscState.WRITTEN, sectors=disc.sectors),
-                "SETTLE_SECONDS": 1,
-                "write_project": lambda *_args: None,  # the real call would read the user's preset file
-                "ERASE_SCRIPT": erase,
-            }
-            original = {name: getattr(calibration, name) for name in patched}
-            for name, value in patched.items():
-                setattr(calibration, name, value)
-            try:
-                result = Calibrator(root, events.append).run(disc, CancelToken())
-            finally:
-                for name, value in original.items():
-                    setattr(calibration, name, value)
-            leftovers = sorted(p.name for p in (root / "iso").iterdir())
-            return result, events, leftovers, (root / "exported.txt").read_text()
+    plan: dict = {}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.tool = self.root / "disc-probe"
+        for name, body in FAKE_DISCPROBE.items():
+            (self.tool / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.tool / name).write_text(body, encoding="utf-8")
+        erase = self.root / "erase.ps1"
+        erase.write_text(FAKE_ERASE, encoding="utf-8")
+        self.set_plan({})
+        self.after_burn = DiscInfo("E:", DiscState.WRITTEN)
+        self.projects = self.root / "projects"
+        for patch in (
+            mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local"), "DISCTUNER_DISCPROBE": str(self.tool)}),
+            mock.patch.object(calibration, "read_disc_info", lambda *_: self.after_burn),
+            mock.patch.object(calibration, "SETTLE_SECONDS", 1),
+            mock.patch.object(calibration, "ERASE_SCRIPT", erase),
+            mock.patch.object(calibration.shutil, "disk_usage", lambda _: mock.Mock(free=10**12)),
+            mock.patch.object(project, "dis_projects_dir", lambda: self.projects),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def set_plan(self, plan):
+        """How the fake drive behaves at each read speed: good, vague, unsteady, clv or broken."""
+        (self.tool / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    def calls(self, command):
+        return [line for line in (self.tool / "calls.txt").read_text().splitlines() if line.startswith(command)]
+
+
+@unittest.skipUnless(os.name == "nt", "the burn step runs a PowerShell script")
+class Pipeline(Sandbox):
+    DVD = DiscInfo("E:", DiscState.BLANK, media="DVD+R", family="dvd", mid="SONY/D21/0", sectors=96)
+    BLU_RAY = DiscInfo("E:", DiscState.BLANK, media="BD-R", family="bd", sectors=192)
+
+    def run_disc(self, disc):
+        events = []
+        return Calibrator(self.tool, events.append).run(disc, CancelToken()), events
+
+    def patterns(self):
+        return sorted(p.name for p in calibration.patterns_dir().iterdir())
 
     def test_dvd_run(self):
-        disc = DiscInfo("E:", DiscState.BLANK, media="DVD+R", family="dvd", mid="SONY/D21/0", sectors=100)
-        result, events, leftovers, exported_sectors = self._run(disc)
-
-        self.assertEqual((result.fit.pitch_um, result.fit.residual_deg, result.points), (0.7395, 0.31, 3))
-        self.assertEqual([e.stage for e in events if isinstance(e, StageDone)], stages_for(disc))
+        result, events = self.run_disc(self.DVD)
+        self.assertEqual((result.fit.pitch_um, result.fit.angle_sigma_deg, result.points), (0.7395, 0.12, 3))
+        self.assertEqual([e.stage for e in events if isinstance(e, StageDone)], stages_for(self.DVD))
         measured = [e.fraction for e in events if isinstance(e, Progress) and e.stage is Stage.MEASURE]
-        self.assertIn(1 / FAMILIES["dvd"].measure_points, measured)
+        self.assertIn(1 / 3, measured)
+        self.assertEqual([e.radius_mm for e in events if isinstance(e, Point)], [29, 38, 47])
         self.assertTrue(any(isinstance(e, LogLine) and "Writing" in e.text for e in events))
-        self.assertEqual(exported_sectors, "100")
-        self.assertEqual(leftovers, ["random.iso"])  # a DVD pattern is kept for the next disc
+        self.assertIn("--sectors 96", self.calls("disexport")[0])
+        self.assertEqual(self.patterns(), ["random.iso"])  # a DVD pattern is kept for the next disc
+        self.assertTrue(result.project.is_file())
 
-    def test_blu_ray_run_counts_zones_and_deletes_its_huge_pattern(self):
-        disc = DiscInfo("E:", DiscState.BLANK, media="BD-R", family="bd", sectors=200)
-        result, events, leftovers, exported_sectors = self._run(disc)
+    def test_an_imprecise_result_is_measured_again_at_another_speed_without_another_burn(self):
+        self.set_plan({"keep": "vague", "5540": "unsteady"})
+        result, events = self.run_disc(self.DVD)
+        self.assertEqual(result.fit.angle_sigma_deg, 0.12)
+        self.assertEqual(sum(isinstance(e, NewPass) for e in events), 2)
+        self.assertEqual(sum(isinstance(e, StageDone) and e.stage is Stage.BURN for e in events), 1)
 
-        self.assertTrue(result.fit.clv)
-        self.assertEqual(result.points, 3)
-        self.assertTrue(any("experimental" in n for n in result.notes))
-        self.assertTrue(any("nominal" in n for n in result.notes))
-        self.assertEqual(leftovers, [])
-        self.assertEqual(exported_sectors, "200")
+    def test_no_speed_is_good_enough(self):
+        self.set_plan(dict.fromkeys(FAMILIES["dvd"].speeds, "vague"))
+        with self.assertRaisesRegex(CalibrationError, "(?s)can be measured again.*0.67"):
+            self.run_disc(self.DVD)
+
+    def test_a_crash_in_the_measurement_shows_what_it_said(self):
+        self.set_plan({"keep": "broken"})
+        with self.assertRaisesRegex(CalibrationError, "the drive went away"):
+            self.run_disc(self.DVD)
+
+    def test_measuring_a_disc_that_was_burned_earlier(self):
+        events = []
+        Calibrator(self.tool, events.append).measure_burned(self.DVD, CancelToken())
+        self.assertEqual([e.stage for e in events if isinstance(e, StageDone)], stages_for(self.DVD, burned=True))
+        self.assertEqual(self.calls("random"), [])
+
+    def test_blu_ray_prefers_a_speed_that_can_place_a_picture(self):
+        self.set_plan({"17980": "clv"})
+        result, _ = self.run_disc(self.BLU_RAY)
+        self.assertFalse(result.fit.radii_only)
+        self.assertEqual(self.patterns(), [])  # 25 GB is too much to leave behind
+
+    def test_blu_ray_with_radii_only_says_what_is_left_to_do(self):
+        self.set_plan({"17980": "clv", "": "clv"})
+        result, events = self.run_disc(self.BLU_RAY)
+        self.assertTrue(result.fit.radii_only)
+        self.assertIn("Coarse", result.notes[0])
+        self.assertTrue(all(e.error_deg is None for e in events if isinstance(e, Point)))
 
     def test_capacity_comes_from_imapi_when_info_reports_none(self):
-        disc = DiscInfo("E:", DiscState.BLANK, media="BD-R", family="bd", sectors=0)
-        _, _, _, exported_sectors = self._run(disc)
-        self.assertEqual(exported_sectors, "300")  # the fake burn script's "free sectors"
+        self.run_disc(DiscInfo("E:", DiscState.BLANK, media="BD-R", family="bd", sectors=0))
+        self.assertIn("--sectors 320", self.calls("disexport")[0])  # the fake burn script's "free sectors"
 
     def test_rewritable_disc_is_erased_first_and_burned_disc_still_reads_as_erasable(self):
-        disc = DiscInfo("E:", DiscState.ERASABLE, media="DVD-RW", family="dvd", sectors=100)
-        after = DiscInfo("E:", DiscState.ERASABLE, sectors=100)  # a burned RW disc is not "blank"
-        result, events, _, _ = self._run(disc, drive_after=after)
+        disc = DiscInfo("E:", DiscState.ERASABLE, media="DVD-RW", family="dvd", sectors=96)
+        self.after_burn = DiscInfo("E:", DiscState.ERASABLE, sectors=96)  # a burned RW disc is not "blank"
+        _, events = self.run_disc(disc)
+        self.assertEqual([e.stage for e in events if isinstance(e, StageDone)], stages_for(disc))
 
-        done = [e.stage for e in events if isinstance(e, StageDone)]
-        self.assertEqual(done[0], Stage.ERASE)
-        self.assertEqual(done, stages_for(disc))
-        self.assertEqual(result.points, 3)
+    def test_a_full_drive_is_noticed_before_the_disc_is_touched(self):
+        events = []
+        with mock.patch.object(calibration.shutil, "disk_usage", lambda _: mock.Mock(free=10**9)), \
+                self.assertRaisesRegex(CalibrationError, "GB free"):
+            Calibrator(self.tool, events.append).run(self.DVD, CancelToken())
+        self.assertEqual(events, [])
 
     def test_refuses_discs_it_cannot_calibrate(self):
-        calibrator = Calibrator(Path("."), lambda e: None)
         for disc in (
             DiscInfo("E:", DiscState.WRITTEN, media="DVD+R", family="dvd", sectors=100),
             DiscInfo("E:", DiscState.UNSUPPORTED, media="DVD+R DL"),
         ):
             with self.assertRaises(CalibrationError):
-                calibrator.run(disc, CancelToken())
+                self.run_disc(disc)
 
 
 class CdProject(unittest.TestCase):
@@ -412,6 +481,19 @@ class DocumentsFolder(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(os.path.normcase(documents_dir()), os.path.normcase(reported))
         self.assertEqual(dis_projects_dir(), documents_dir() / "DiscImageStudio Projects")
+
+
+class ExistingProject(CdProject):
+    def write(self, **kwargs):
+        return write_project("cd", "atip-97-26-66-calibrated", "x", folder=self.folder / "p", presets_file=self.presets, **kwargs)
+
+    def test_a_project_with_a_picture_in_it_is_never_overwritten(self):
+        path = self.write()
+        doc = {**json.loads(path.read_text(encoding="utf-8")), "layers": [{"kind": "image"}]}
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        self.assertEqual(json.loads(self.write(replace=False).read_text(encoding="utf-8")), doc)
+        self.assertEqual(json.loads(self.write().read_text(encoding="utf-8"))["layers"], [])
+        self.assertEqual(json.loads((path.parent / "x (old 1).discproj").read_text(encoding="utf-8")), doc)
 
 
 if __name__ == "__main__":

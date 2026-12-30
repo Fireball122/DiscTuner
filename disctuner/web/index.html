@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' data:; connect-src 'none'">
+<title>DiscTuner</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="logo.svg" alt="" width="24" height="24">DiscTuner</div>
+  <nav aria-label="Sections">
+    <button type="button" data-tab="calibrate" aria-current="page">Calibrate</button>
+    <button type="button" data-tab="library">Calibrations</button>
+    <button type="button" data-tab="setup">Setup</button>
+  </nav>
+  <div class="drive" id="drive"></div>
+</header>
+
+<main>
+  <section id="calibrate" class="stage" aria-label="Calibrate">
+    <div class="disc">
+      <canvas id="disc" role="img" aria-label="Disc"></canvas>
+      <p class="legend" id="legend"></p>
+    </div>
+    <div class="panel" id="panel"></div>
+  </section>
+  <section id="library" class="page" aria-label="Calibrations" hidden></section>
+  <section id="setup" class="page" aria-label="Setup" hidden></section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+
+<script src="disc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

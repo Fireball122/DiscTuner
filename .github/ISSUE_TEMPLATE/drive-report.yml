@@ -1,0 +1,37 @@
+name: Drive report
+description: It worked, or it didn't. Both help.
+title: "Drive report: "
+labels: [drive report]
+body:
+  - type: input
+    id: drive
+    attributes:
+      label: Drive
+      description: Shown at the top right of the DiscTuner window.
+      placeholder: HL-DT-ST BDDVDRW UH12NS40
+    validations:
+      required: true
+  - type: input
+    id: disc
+    attributes:
+      label: Disc
+      placeholder: Verbatim DVD+R, SONY/D21/0
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened
+      options:
+        - Calibrated, and the picture came out straight
+        - Calibrated, but the picture came out twisted
+        - Calibrated, picture not burned yet
+        - The calibration stopped
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Setup, then Copy log, then paste it here."
+      render: text

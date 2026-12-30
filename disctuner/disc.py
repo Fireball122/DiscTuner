@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .drives import normalize_letter
-from .media import FAMILIES, Family, profile_for
-from .procs import python_exe, run, tool_env
+from .media import FAMILIES, REASON_DUAL_LAYER, Family, profile_for
+from .procs import discprobe_command, run, tool_env
 
 # SCSI sense (key/ASC/ASCQ) as `info` records it for TEST UNIT READY.
 _TRAY_OPEN = "2/3A/02"
@@ -115,13 +115,19 @@ def parse_info(drive: str, report: dict) -> DiscInfo:
 
     # A CD-R may not report a track record while empty, so only an explicit "not blank" overrides the status.
     blank = _parsed(report, "disc_information").get("disc_status") == "empty" and _parsed(report, "track_1").get("blank") is not False
+    sectors = _sectors(report)
+    if profile.family == "bd" and sectors > FAMILIES["bd"].pattern_sectors:
+        # Single- and dual-layer Blu-rays share a profile code; the pattern fills exactly one layer.
+        return info(DiscState.UNSUPPORTED, media=f"{profile.label} DL", reason=REASON_DUAL_LAYER)
     if blank:
         state = DiscState.BLANK
+    elif profile.label == "BD-RE":
+        return info(DiscState.UNSUPPORTED, media=profile.label, reason="Windows can't erase a BD-RE. Use a blank disc.")
     elif profile.rewritable:
         state = DiscState.ERASABLE
     else:
         state = DiscState.WRITTEN
-    return info(state, media=profile.label, family=profile.family, mid=_mid(report), sectors=_sectors(report))
+    return info(state, media=profile.label, family=profile.family, mid=_mid(report), sectors=sectors)
 
 
 def read_disc_info(discprobe_dir: Path, drive: str) -> DiscInfo:
@@ -129,7 +135,7 @@ def read_disc_info(discprobe_dir: Path, drive: str) -> DiscInfo:
     drive = normalize_letter(drive)
     with tempfile.TemporaryDirectory(prefix="disctuner-info-") as scratch:
         result = run(
-            [python_exe(), "-m", "discprobe", "info", "--drive", drive, "--out", scratch],
+            discprobe_command("info", "--drive", drive, "--out", scratch),
             cwd=discprobe_dir,
             env=tool_env(discprobe_dir),
         )

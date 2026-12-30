@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import re
+import string
+from ctypes import wintypes
 from dataclasses import dataclass
 
 from .procs import powershell, run
@@ -31,6 +34,35 @@ def normalize_letter(value: str) -> str:
     if not match:
         raise ValueError(f"not a drive letter: {value!r}")
     return match.group(1).upper() + ":"
+
+
+def optical_letters() -> list[str]:
+    """Letters of the optical drives. Cheap enough to poll, so a drive plugged in later shows up by itself."""
+    kernel32 = ctypes.windll.kernel32
+    mask = kernel32.GetLogicalDrives()
+    drive_cdrom = 5
+    return [
+        f"{letter}:" for bit, letter in enumerate(string.ascii_uppercase)
+        if mask >> bit & 1 and kernel32.GetDriveTypeW(f"{letter}:\\") == drive_cdrom
+    ]
+
+
+def disc_token(letter: str) -> tuple[int, int]:
+    """Changes whenever a disc goes in or out. Windows keeps count, so asking does not spin the disc up."""
+    check_verify = 0x2D0800  # IOCTL_STORAGE_CHECK_VERIFY2, which needs no access rights
+    share_all, open_existing = 7, 3
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    handle = wintypes.HANDLE(kernel32.CreateFileW(f"\\\\.\\{normalize_letter(letter)}", 0, share_all, None, open_existing, 0, None))
+    if handle.value == wintypes.HANDLE(-1).value:
+        return ctypes.get_last_error(), 0
+    try:
+        count, returned = wintypes.DWORD(), wintypes.DWORD()
+        ok = kernel32.DeviceIoControl(handle, check_verify, None, 0, ctypes.byref(count), ctypes.sizeof(count),
+                                      ctypes.byref(returned), None)
+        return (0 if ok else ctypes.get_last_error()), count.value
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def list_drives() -> list[Drive]:

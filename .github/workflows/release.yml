@@ -1,0 +1,33 @@
+name: Release
+
+# Pushing a tag like v3.0.0 builds the downloads and puts them in a draft release to check and publish.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The tag matches the version
+        run: python -c "import os, disctuner; assert os.environ['GITHUB_REF_NAME'] == 'v' + disctuner.__version__"
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --yes --no-progress }
+      - run: python packaging/build.py runtime
+      - run: python -m unittest discover -s tests -t .
+      - run: python packaging/build.py
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python packaging/build.py notes | Out-File -Encoding utf8 notes.md
+          $files = Get-ChildItem dist -File | ForEach-Object { $_.FullName }
+          gh release create $env:GITHUB_REF_NAME $files --draft --title "DiscTuner $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file notes.md
