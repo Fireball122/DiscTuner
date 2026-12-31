@@ -1,20 +1,12 @@
-<div align="center">
-  <img src="disctuner/web/logo.svg" width="72" alt="">
-  <h1>DiscTuner</h1>
-  <p>Calibrate a blank CD, DVD or Blu-ray so the pictures you burn onto discs come out straight.</p>
-  <p>
-    <a href="https://github.com/Fireball122/DiscTuner/releases/latest"><img src="https://img.shields.io/github/v/release/Fireball122/DiscTuner?style=flat-square&color=A27B5C&label=release" alt="Latest release"></a>
-    <a href="https://github.com/Fireball122/DiscTuner/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Fireball122/DiscTuner/ci.yml?branch=main&style=flat-square&label=tests" alt="Test status"></a>
-    <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-3F4E4F?style=flat-square" alt="Windows 10 and 11">
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3F4E4F?style=flat-square" alt="License: MIT"></a>
-  </p>
-  <p><strong><a href="https://github.com/Fireball122/DiscTuner/releases/latest">Download for Windows</a></strong></p>
-</div>
+# DiscTuner
 
-<p align="center">
-  <img src="docs/media/demo.gif" width="880" alt="A practice run: the test pattern spreads across the disc from the inside out, then dots appear along one radius as the track is measured">
-</p>
-<p align="center"><sub>A practice run with a simulated disc. You can try the same one without a burner.</sub></p>
+Calibrate a blank CD, DVD or Blu-ray so the pictures you burn onto discs come out straight. Windows 10 and 11.
+
+**[Download for Windows](https://github.com/Fireball122/DiscTuner/releases/latest)**
+
+![A practice run: the test pattern spreads across the disc from the inside out, then dots appear along one radius as the track is measured](docs/media/demo.gif)
+
+<sub>A practice run with a simulated disc. You can try the same one without a burner.</sub>
 
 [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio) burns a visible picture into the data side of a disc. For the picture to line up, it has to know exactly where your burner puts the track on your brand of disc, and that differs from pack to pack. Guess wrong and the picture twists into a spiral.
 
